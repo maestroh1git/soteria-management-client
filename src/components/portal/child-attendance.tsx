@@ -211,7 +211,13 @@ export function ChildAttendance({
                     {schoolPhone ? (
                         <>
                             {' '}
-                            on <span className="font-semibold">{schoolPhone}</span>
+                            on{' '}
+                            <a
+                                href={`tel:${schoolPhone.replace(/[^\d+]/g, '')}`}
+                                className="font-semibold underline underline-offset-2"
+                            >
+                                {schoolPhone}
+                            </a>
                         </>
                     ) : null}{' '}
                     and they will check the register with you.
