@@ -74,8 +74,8 @@ export function MyCompletenessPanel({ onFillIn }: { onFillIn: () => void }) {
     return (
         <Card>
             <CardHeader className="pb-3">
-                <div className="flex items-start justify-between gap-4">
-                    <div>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                    <div className="space-y-1.5">
                         <CardTitle className="flex items-center gap-2 text-lg">
                             {worst === 'CRITICAL' ? (
                                 <AlertTriangle className="h-5 w-5 text-red-600" />
@@ -90,7 +90,12 @@ export function MyCompletenessPanel({ onFillIn }: { onFillIn: () => void }) {
                             moment, and nobody can fill them in for you.
                         </CardDescription>
                     </div>
-                    <Button variant="outline" size="sm" onClick={onFillIn}>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-10 w-full sm:h-8 sm:w-auto"
+                        onClick={onFillIn}
+                    >
                         <Pencil className="mr-2 h-4 w-4" />
                         Fill in
                     </Button>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
 import { Loader2, Plus, Info, Download } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -24,6 +25,13 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import {
+    Command,
+    CommandEmpty,
+    CommandInput,
+    CommandItem,
+    CommandList,
+} from '@/components/ui/command';
 import { EmptyState } from '@/components/common/empty-state';
 import { useAccounts } from '@/lib/hooks/use-finance';
 import {
@@ -33,13 +41,14 @@ import {
     useVoidPayment,
 } from '@/lib/hooks/use-fees';
 import { useCan } from '@/lib/hooks/use-can';
-import { downloadReceiptPdf } from '@/lib/api/fees';
+import { useStudentGuardians } from '@/lib/hooks/use-students';
+import { downloadReceiptPdf, getOutstanding } from '@/lib/api/fees';
 import { Money } from '@/components/common/money';
 import { fromMinorUnits, toMinorUnits } from '@/lib/utils/money';
 import { statusOptions } from '@/lib/status/registry';
 import { ListFilters, matches } from '@/components/common/list-filters';
 import { ApplyCreditDialog } from '@/features/fees/receipts/apply-credit-dialog';
-import type { Receipt } from '@/lib/api/fees';
+import type { OutstandingInvoice, Receipt } from '@/lib/api/fees';
 import { StudentLink } from '@/components/common/entity-link';
 
 /** Kobo, so the running total of an allocation never drifts. */
@@ -308,6 +317,16 @@ function RecordPaymentDialog({
     const record = useRecordPayment();
 
     const [studentId, setStudentId] = useState('');
+    const { data: guardianLinks } = useStudentGuardians(studentId);
+    const familyQueries = useQueries({
+        queries: (guardianLinks ?? []).map((link) => {
+            const filters = { guardianOf: link.guardian.id };
+            return {
+                queryKey: ['fees', 'outstanding', filters],
+                queryFn: () => getOutstanding(filters),
+            };
+        }),
+    });
     const [amount, setAmount] = useState('');
     const [method, setMethod] = useState('BANK_TRANSFER');
     const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10));
@@ -330,8 +349,32 @@ function RecordPaymentDialog({
                 });
             }
         }
-        return [...seen.values()];
+        return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
     }, [outstanding]);
+    const selected = children.find((c) => c.id === studentId);
+
+    // The bills one payment can settle: this child's, then any sibling's under
+    // the same guardian — the rule the server enforces. The whole school's
+    // list is a hundred rows nobody can scan, least of all on a phone.
+    const family = new Map<string, OutstandingInvoice>();
+    if (studentId) {
+        for (const row of outstanding ?? []) {
+            if (row.studentId === studentId) family.set(row.invoiceId, row);
+        }
+        for (const q of familyQueries) {
+            for (const row of q.data ?? []) family.set(row.invoiceId, row);
+        }
+    }
+    const familyBills = [...family.values()].sort(
+        (a, b) => Number(b.studentId === studentId) - Number(a.studentId === studentId),
+    );
+
+    // Allocations belong to the family they were typed against. Carried over
+    // to another child they would settle bills nobody is looking at.
+    const chooseChild = (id: string) => {
+        setStudentId(id);
+        setAllocations({});
+    };
 
     useEffect(() => {
         if (!depositAccountId && assetAccounts.length) {
@@ -387,23 +430,51 @@ function RecordPaymentDialog({
                 </DialogHeader>
 
                 <div className="max-h-[55vh] space-y-4 overflow-y-auto pr-1">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                            <Label htmlFor="payments-page-who-it-is-for">Who it is for</Label>
-                            <Select value={studentId} onValueChange={setStudentId}>
-                                <SelectTrigger id="payments-page-who-it-is-for">
-                                    <SelectValue placeholder="Child" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {children.map((c) => (
-                                        <SelectItem key={c.id} value={c.id}>
-                                            {c.name} ({c.number})
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                    <div className="space-y-1.5">
+                        <div aria-hidden className="text-sm leading-none font-medium">
+                            Who it is for
                         </div>
+                        {selected ? (
+                            <div className="flex items-center justify-between gap-2 rounded-md border py-1 pr-1 pl-3 text-sm">
+                                <span className="min-w-0 truncate">
+                                    {selected.name}{' '}
+                                    <span className="text-muted-foreground">
+                                        ({selected.number})
+                                    </span>
+                                </span>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    aria-label={`Change child, currently ${selected.name}`}
+                                    onClick={() => chooseChild('')}
+                                >
+                                    Change
+                                </Button>
+                            </div>
+                        ) : (
+                            <Command label="Who it is for" className="rounded-md border">
+                                <CommandInput placeholder="Name or admission number" />
+                                <CommandList className="max-h-48">
+                                    <CommandEmpty>Nobody with a bill matches.</CommandEmpty>
+                                    {children.map((c) => (
+                                        <CommandItem
+                                            key={c.id}
+                                            value={`${c.name} ${c.number}`}
+                                            onSelect={() => chooseChild(c.id)}
+                                            className="py-2.5 sm:py-1.5"
+                                        >
+                                            {c.name}
+                                            <span className="text-muted-foreground">
+                                                {c.number}
+                                            </span>
+                                        </CommandItem>
+                                    ))}
+                                </CommandList>
+                            </Command>
+                        )}
+                    </div>
 
+                    <div className="grid gap-3 sm:grid-cols-2">
                         <div className="space-y-1.5">
                             <Label htmlFor="amount">Amount</Label>
                             <Input
@@ -418,7 +489,7 @@ function RecordPaymentDialog({
                         <div className="space-y-1.5">
                             <Label htmlFor="payments-page-method">Method</Label>
                             <Select value={method} onValueChange={setMethod}>
-                                <SelectTrigger id="payments-page-method">
+                                <SelectTrigger id="payments-page-method" className="w-full">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -447,7 +518,7 @@ function RecordPaymentDialog({
                                 value={depositAccountId}
                                 onValueChange={setDepositAccountId}
                             >
-                                <SelectTrigger id="payments-page-into">
+                                <SelectTrigger id="payments-page-into" className="w-full">
                                     <SelectValue placeholder="Account" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -469,19 +540,19 @@ function RecordPaymentDialog({
                                 onChange={(e) => setReference(e.target.value)}
                             />
                         </div>
+
+                        <div className="space-y-1.5">
+                            <Label htmlFor="payer">Who paid</Label>
+                            <Input
+                                id="payer"
+                                value={payerName}
+                                placeholder="Often not the registered guardian"
+                                onChange={(e) => setPayerName(e.target.value)}
+                            />
+                        </div>
                     </div>
 
-                    <div className="space-y-1.5">
-                        <Label htmlFor="payer">Who paid</Label>
-                        <Input
-                            id="payer"
-                            value={payerName}
-                            placeholder="Often not the registered guardian"
-                            onChange={(e) => setPayerName(e.target.value)}
-                        />
-                    </div>
-
-                    {amountKobo > 0 && (outstanding?.length ?? 0) > 0 && (
+                    {amountKobo > 0 && familyBills.length > 0 && (
                         <div className="space-y-2 rounded-lg border p-3">
                             <div className="flex items-center justify-between">
                                 {/* Heads a list of invoices to allocate against,
@@ -513,7 +584,7 @@ function RecordPaymentDialog({
                                 role="group"
                                 aria-labelledby="payment-allocation-label"
                             >
-                                {(outstanding ?? []).map((row) => (
+                                {familyBills.map((row) => (
                                     <div
                                         key={row.invoiceId}
                                         className="flex items-center gap-2 text-sm"
@@ -530,7 +601,7 @@ function RecordPaymentDialog({
                                             </div>
                                         </div>
                                         <Input
-                                            className="h-8 w-32 text-right tabular-nums"
+                                            className="h-10 w-28 text-right tabular-nums sm:h-8 sm:w-32"
                                             inputMode="decimal"
                                             placeholder="—"
                                             value={allocations[row.invoiceId] ?? ''}

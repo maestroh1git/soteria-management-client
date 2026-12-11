@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/common/empty-state';
 import { DataTable } from '@/components/common/data-table';
 import { Breadcrumbs, PageHeader } from '@/components/layout/page-header';
 import { useChildStatement, useDownloadChildAttendance } from '@/lib/hooks/use-portal';
+import { useMyTenant } from '@/lib/hooks/use-tenant';
 import type { StatementEntry } from '@/lib/api/portal';
 import { isApiError } from '@/lib/utils/api-error';
 import { formatDate } from '@/lib/utils/dates';
@@ -58,11 +59,18 @@ const statementColumns: ColumnDef<StatementEntry>[] = [
         id: 'balance',
         header: 'Balance',
         meta: { align: 'right' },
-        cell: ({ row }) => (
-            <span className="font-medium">
-                <Money value={row.original.balance} />
-            </span>
-        ),
+        // Below zero is money the family has paid ahead, not a debt the
+        // school owes them in red.
+        cell: ({ row }) =>
+            row.original.balance.startsWith('-') ? (
+                <span className="font-medium text-green-700 dark:text-green-400">
+                    <Money value={row.original.balance.slice(1)} /> in credit
+                </span>
+            ) : (
+                <span className="font-medium">
+                    <Money value={row.original.balance} />
+                </span>
+            ),
     },
 ];
 
@@ -74,6 +82,7 @@ export default function ChildStatementPage({
     const { studentId } = use(params);
     const { data, isLoading, error } = useChildStatement(studentId);
     const download = useDownloadChildAttendance();
+    const { data: school } = useMyTenant();
 
     if (isLoading) {
         return (
@@ -156,7 +165,7 @@ export default function ChildStatementPage({
             {/* Attendance first: it is the thing a parent checks daily, and the
                 reason they open the portal at all rather than only when a bill
                 is due. */}
-            <ChildAttendance studentId={data.student.id} />
+            <ChildAttendance studentId={data.student.id} schoolPhone={school?.phone} />
 
             <div className="grid gap-3 sm:grid-cols-2">
                 <Card>

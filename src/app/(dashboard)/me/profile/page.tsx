@@ -52,13 +52,13 @@ export default function MyProfilePage() {
     return (
         <div className="space-y-6">
             {/* Identity header */}
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
                 <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-xl font-semibold text-white">
                     {initials}
                 </div>
-                <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-3">
-                        <h1 className="text-3xl font-bold tracking-tight">
+                <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
                             {p.firstName} {p.lastName}
                         </h1>
                         <StatusBadge kind="employee" status={p.status} />
@@ -73,7 +73,7 @@ export default function MyProfilePage() {
                     <Button
                         variant="outline"
                         size="sm"
-                        className="ml-auto"
+                        className="h-10 w-full sm:ml-auto sm:h-8 sm:w-auto"
                         onClick={() => setEditing(true)}
                     >
                         <Pencil className="mr-2 h-4 w-4" />
